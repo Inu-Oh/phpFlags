@@ -142,6 +142,22 @@ function recordProgressScore( $pdo, $userId, $countryId, $quizId, $score ): arra
     }
 }
 
+function decayUserProgressStrength( $pdo, $userId ): void {
+    $sql = 'UPDATE progress
+                SET strength = GREATEST(
+                        25,
+                        strength - FLOOR(
+                            EXTRACT(EPOCH FROM (NOW() - updated_at)) / 432000
+                        )::integer
+                    ),
+                    updated_at = NOW()
+                WHERE user_id=:ui
+                    AND strength > 25
+                    AND updated_at <= NOW() - INTERVAL \'5 days\'';
+    $stmt = $pdo->prepare( $sql );
+    $stmt->execute( array( ':ui' => $userId ) );
+}
+
 // Add user performance data to Glossary list of countries
 function addGradesToGlossary( $pdo, $countries ): array {
 

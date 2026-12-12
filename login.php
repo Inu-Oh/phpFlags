@@ -59,6 +59,7 @@ if ( isPostRequest() ) {
 
                 // Update any user progress made prior to login
                 updateUserProgressFromSessionToDB( $pdo );
+                decayUserProgressStrength( $pdo, $_SESSION['userId'] );
                 getUserStats( $pdo, NULL );
 
                 // Remove quiz card that is in the queue before login
