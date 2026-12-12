@@ -5,11 +5,151 @@ define("FLAG_CAPITAL", 2);
 define("COUNTRY_CAPITAL", 3);
 define("CAPITAL_COUNTRY", 4);
 
+function appendProgressScore( array $scores, $score ): array {
+    if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
+        $score < 0 || $score > 100 ) {
+        throw new InvalidArgumentException( 'Progress scores must be between 0 and 100.' );
+    }
+
+    $scores[] = (float) $score;
+    $scores = array_slice( $scores, -7 );
+
+    return array(
+        'scores' => $scores,
+        'strength' => (int) round(
+            array_sum( $scores ) / count( $scores ),
+            0,
+            PHP_ROUND_HALF_EVEN
+        )
+    );
+}
+
+function progressCreditForStrength( int $strength ): int {
+    return $strength > 95 ? 1 : 0;
+}
+
+function decodeProgressScores( $encodedScores ): array {
+    $scores = is_array( $encodedScores ) ?
+        $encodedScores :
+        json_decode( (string) $encodedScores, true, 512, JSON_THROW_ON_ERROR );
+
+    if ( ! is_array( $scores ) || count( $scores ) > 7 ) {
+        throw new UnexpectedValueException( 'Progress scores must be an array of at most seven values.' );
+    }
+
+    $scores = array_values( $scores );
+    foreach ( $scores as $score ) {
+        if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
+            $score < 0 || $score > 100 ) {
+            throw new UnexpectedValueException( 'Stored progress scores must be between 0 and 100.' );
+        }
+    }
+
+    return $scores;
+}
+
+function getProgressAccuracy( array $userProgress ): float {
+    $totalScore = 0;
+    $scoreCount = 0;
+    foreach ( $userProgress as $questionProgress ) {
+        foreach ( $questionProgress[1] as $score ) {
+            $totalScore += $score;
+            $scoreCount++;
+        }
+    }
+
+    return $scoreCount > 0 ? $totalScore / $scoreCount : 0;
+}
+
+function recordProgressScore( $pdo, $userId, $countryId, $quizId, $score ): array {
+    $ownsTransaction = ! $pdo->inTransaction();
+    if ( $ownsTransaction ) $pdo->beginTransaction();
+
+    try {
+        $sql = 'SELECT scores FROM progress
+                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
+                    FOR UPDATE';
+        $stmt = $pdo->prepare( $sql );
+        $stmt->execute( array(
+            ':ui' => $userId,
+            ':ci' => $countryId,
+            ':qi' => $quizId
+        ) );
+        $row = $stmt->fetch( PDO::FETCH_ASSOC );
+        if ( $row === FALSE ) {
+            $sql = 'INSERT INTO progress (user_id, country_id, quiz_id, strength, scores)
+                        VALUES (:ui, :ci, :qi, 0, \'[]\'::jsonb)
+                        ON CONFLICT (user_id, country_id, quiz_id) DO NOTHING';
+            $stmt = $pdo->prepare( $sql );
+            $stmt->execute( array(
+                ':ui' => $userId,
+                ':ci' => $countryId,
+                ':qi' => $quizId
+            ) );
+
+            $stmt = $pdo->prepare( 'SELECT scores FROM progress
+                        WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
+                        FOR UPDATE' );
+            $stmt->execute( array(
+                ':ui' => $userId,
+                ':ci' => $countryId,
+                ':qi' => $quizId
+            ) );
+            $row = $stmt->fetch( PDO::FETCH_ASSOC );
+            if ( $row === FALSE ) {
+                throw new RuntimeException( 'Unable to load progress for score update.' );
+            }
+        }
+
+        $progress = appendProgressScore(
+            decodeProgressScores( $row['scores'] ),
+            $score
+        );
+        $credit = progressCreditForStrength( $progress['strength'] );
+        $sql = 'UPDATE progress
+                    SET strength = :strength,
+                        scores = CAST(:scores AS jsonb),
+                        updated_at = NOW()
+                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi';
+        $stmt = $pdo->prepare( $sql );
+        $stmt->execute( array(
+            ':strength' => $progress['strength'],
+            ':scores' => json_encode( $progress['scores'], JSON_THROW_ON_ERROR ),
+            ':ui' => $userId,
+            ':ci' => $countryId,
+            ':qi' => $quizId
+        ) );
+
+        if ( $credit > 0 ) {
+            $sql = 'UPDATE users
+                        SET correct_count = correct_count + CAST(:credit AS integer)
+                        WHERE user_id=:ui';
+            $stmt = $pdo->prepare( $sql );
+            $stmt->execute( array(
+                ':credit' => $credit,
+                ':ui' => $userId
+            ) );
+        }
+
+        if ( $ownsTransaction ) $pdo->commit();
+        return array(
+            'strength' => $progress['strength'],
+            'credit' => $credit
+        );
+    } catch ( Throwable $exception ) {
+        if ( $ownsTransaction && $pdo->inTransaction() ) $pdo->rollBack();
+        throw $exception;
+    }
+}
+
 // Add user performance data to Glossary list of countries
 function addGradesToGlossary( $pdo, $countries ): array {
 
-    $sql = 'SELECT country_id, test_count, correct_count 
-                FROM progress WHERE user_id=:ui';
+    $sql = 'SELECT p.country_id, AVG(score.value::numeric) AS strength
+                FROM progress p
+                CROSS JOIN LATERAL jsonb_array_elements_text(p.scores) AS score(value)
+                WHERE p.user_id=:ui
+                GROUP BY p.country_id';
     $stmt = $pdo->prepare( $sql );
     $stmt->execute( array( ':ui' => $_SESSION['userId'] ) );
     $rows = $stmt->fetchAll( PDO::FETCH_ASSOC );
@@ -17,20 +157,13 @@ function addGradesToGlossary( $pdo, $countries ): array {
     foreach ( $rows as $row ) {
         $pk = $row['country_id'];
         if ( array_key_exists( $pk, $countries ) ) {
-            $countries[$pk]['test_count'] =
-                ( isset( $countries[$pk]['test_count'] ) ) ? 
-                $countries[$pk]['test_count'] + $row['test_count'] :
-                $row['test_count'];
-            $countries[$pk]['correct_count'] =
-                ( isset( $countries[$pk]['correct_count'] ) ) ? 
-                $countries[$pk]['correct_count'] + $row['correct_count'] :
-                $row['correct_count'];
+            $countries[$pk]['strength'] = $row['strength'];
         }
     }
 
     foreach ( $countries as $pk => $country ) {
-        $countries[$pk]['grade'] = ( $country['test_count'] > 0 ) ?
-                round( ( $country['correct_count'] / $country['test_count'] ) * 100 ) : 'TBD';
+        $countries[$pk]['grade'] = isset( $country['strength'] ) ?
+                round( $country['strength'] ) : 'TBD';
     }
 
     return $countries;
@@ -122,12 +255,12 @@ function getChallengeList(): void {
 
     foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
 
-        list( $views, $correct ) = $questionProgress;
+        list( $strength, $scores ) = $questionProgress;
 
-        if ( $views > 0 ) {
+        if ( count( $scores ) > 0 ) {
             
-            $questionAccuracy = $correct / $views;
-            if ( $questionAccuracy < 0.9 ) {
+            $questionAccuracy = $strength / 100;
+            if ( $strength < 90 ) {
 
                 $quizId = intval( round( $key / 10_000 ) );
                 $questionId = $key % 10_000;
@@ -299,9 +432,9 @@ function getUserLearnList(): void {
 
     foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
 
-        list( $views, $_ ) = $questionProgress;
+        list( $_, $scores ) = $questionProgress;
 
-        if ( $views <= 0 ) {
+        if ( count( $scores ) === 0 ) {
 
             $quizId = intval( round( $key / 10_000 ) );
             $questionId = $key % 10_000;
@@ -345,11 +478,11 @@ function getPracticeList(): void {
 
     foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
 
-        list( $views, $correct ) = $questionProgress;
+        list( $strength, $scores ) = $questionProgress;
 
-        if ( $views > 0 ) {
+        if ( count( $scores ) > 0 ) {
             
-            $questionAccuracy = $correct / $views;
+            $questionAccuracy = $strength / 100;
             $quizId = intval( round( $key / 10_000 ) );
             $questionId = $key % 10_000;
             $practiceList[] = array(
@@ -382,9 +515,9 @@ function getReviewList(): void {
     
     foreach ( ( $_SESSION['userProgress'] ) as $key => $questionProgress ) {
 
-        list( $views, $_ ) = $questionProgress;
+        list( $_, $scores ) = $questionProgress;
 
-        if ( $views > 0 ) {
+        if ( count( $scores ) > 0 ) {
 
             $quizId = intval( round( $key / 10_000 ) );
             $questionId = $key % 10_000;
@@ -409,12 +542,26 @@ function getUserStats( $pdo, $quizId ): void {
     if ( ! isset( $_SESSION['questionCount'] ) ) 
         $_SESSION['questionCount'] = count( $_SESSION['userProgress'] );
 
-    $sql = 'SELECT COUNT(test_count) AS total_questions_learned,
-                SUM(test_count) AS total_times_tested,
-                SUM(correct_count) AS total_correct_answers
-                FROM progress WHERE user_id=:ui AND test_count > 0';
+    $sql = 'WITH user_progress AS (
+                SELECT strength, scores FROM progress WHERE user_id=:pui
+            )
+            SELECT COUNT(*) FILTER (WHERE jsonb_array_length(scores) > 0)
+                    AS total_questions_learned,
+                COALESCE((
+                    SELECT correct_count FROM users WHERE user_id=:uui
+                ), 0) AS correct_count,
+                COALESCE((
+                    SELECT AVG(score.value::numeric)
+                    FROM user_progress AS score_progress
+                    CROSS JOIN LATERAL
+                        jsonb_array_elements_text(score_progress.scores) AS score(value)
+                ), 0) AS accuracy
+            FROM user_progress';
     $stmt = $pdo->prepare( $sql );
-    $stmt->execute( array( ':ui' => $_SESSION['userId'] ) );
+    $stmt->execute( array(
+        ':pui' => $_SESSION['userId'],
+        ':uui' => $_SESSION['userId']
+    ) );
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ( $row === FALSE ) {
@@ -422,18 +569,15 @@ function getUserStats( $pdo, $quizId ): void {
         header( 'Location: index.php' );
         exit;
     } else {
-        $_SESSION['testedCards'] = $row['total_questions_learned'];
-        $_SESSION['testCount'] = $row['total_times_tested'];
-        $_SESSION['correctCount'] = $row['total_correct_answers'];
-        $_SESSION['accuracy'] = 
-            ( $_SESSION['testCount'] > 0 ) ? 
-            ( $_SESSION['correctCount'] / $_SESSION['testCount'] ) * 100 : 0;
+        $_SESSION['testedCards'] = (int) $row['total_questions_learned'];
+        $_SESSION['correctCount'] = (int) $row['correct_count'];
+        $_SESSION['accuracy'] = (float) $row['accuracy'];
     }
 }
 
 // Return grade emoji based on percentage score
 function grade(): string {
-    if ( ( isset( $_SESSION['testCount'] ) && $_SESSION['testCount'] > 0 ) || 
+    if ( ( isset( $_SESSION['testedCards'] ) && $_SESSION['testedCards'] > 0 ) ||
         isset( $_SESSION['accuracy'] ) || isset( $_SESSION['modeQuizAccuracy'] ) ) {
             
         if ( isset( $_SESSION['modeQuizAccuracy'] ) ) {
@@ -445,7 +589,7 @@ function grade(): string {
         } elseif ( isset( $_SESSION['accuracy'] ) ) {
             $perc = $_SESSION['accuracy'] ;
         } else {
-            $perc = ( $_SESSION['score'] / $_SESSION['testCount'] ) * 100;
+            $perc = ( $_SESSION['score'] / $_SESSION['testedCards'] ) * 100;
         }
         
         if ( $perc > 85 ) {
@@ -821,14 +965,14 @@ function sortGlossary( $direction, $col, $countries ): array {
 }
 
 // Update anonymous progress after each test in case user creates an account or logs in
-function updateAnonProgress( $quizId ): void {
+function updateAnonProgress( $quizId, $score ): void {
     if ( ! isset( $_SESSION['anonProgress'] ) ) {
         $_SESSION['anonProgress'] = [];
     }
     $questionProgress = [
         $quizId,
         $_SESSION['nextQuestion'],
-        $_SESSION['correct']
+        $score
     ];
     $_SESSION['anonProgress'][] = $questionProgress;
 }
@@ -838,19 +982,21 @@ function updateInfoPane(): void {
     
     $_SESSION['cardsRemaining'] = $_SESSION['questionCount'] - $_SESSION['testedCards'];
 
-    if ( ! isset( $_SESSION['testCount'] ) ) $_SESSION['testCount'] = 0;
+    $progressCount = isset( $_SESSION['username'] ) ?
+        ( $_SESSION['correctCount'] ?? 0 ) :
+        ( $_SESSION['testedCards'] ?? 0 );
 
     switch ( TRUE ) {
-        case $_SESSION['testCount'] < 100 :
+        case $progressCount < 100 :
             $_SESSION['level'] = 'Noob';
             break;
-        case $_SESSION['testCount'] < 1_000 :
+        case $progressCount < 1_000 :
             $_SESSION['level'] = 'Rookie';
             break;
-        case $_SESSION['testCount'] < 10_000 :
+        case $progressCount < 10_000 :
             $_SESSION['level'] = 'Pro';
             break;
-        case $_SESSION['testCount'] < 100_000 :
+        case $progressCount < 100_000 :
             $_SESSION['level'] = 'Master';
             break;        
         default:
@@ -864,16 +1010,13 @@ function updateScore( $pdo, $quizId, $percAccuracy ): void {
 
     if ( isset($_SESSION['username'])) {
 
-        if ( ! isset( $_SESSION['testCount'] ) ||
+        if ( ! isset( $_SESSION['correctCount'] ) ||
             ! isset( $_SESSION['accuracy'] ) ||
-            ! isset( $_SESSION['questionCount'] ) ||
-            ! isset( $_SESSION['correctCount'] ) ) {
+            ! isset( $_SESSION['questionCount'] ) ) {
 
             getUserStats($pdo, $quizId);
         }
 
-        if ( $_SESSION['correct'] ) $_SESSION['correctCount']++;
-        
         if ( isset( $_SESSION['quizMode'] ) ) {
             $_SESSION['modeQuizTested']++;
             if ( $percAccuracy > 85 ) $_SESSION['modeQuizCorrect']++;
@@ -886,42 +1029,55 @@ function updateScore( $pdo, $quizId, $percAccuracy ): void {
 }
 
 // Update the logged in user's progress in the PostgreSQL database
-function updateUserProgressInDB( $pdo, $quizId ): void {
-    $correct = $_SESSION['correct'] ? 1 : 0;
-    $sql = 'INSERT INTO progress (user_id, country_id, quiz_id, test_count, correct_count, updated_at)
-            VALUES (:ui, :ci, :qi, 1, :correct, NOW())
-            ON CONFLICT (user_id, country_id, quiz_id) DO UPDATE
-            SET test_count = progress.test_count + 1,
-                correct_count = progress.correct_count + EXCLUDED.correct_count,
-                updated_at = NOW()';
-
-    $stmt = $pdo->prepare( $sql );
-    $stmt->execute( array(
-        ':ui' => $_SESSION['userId'],
-        ':ci' => $_SESSION['nextQuestion'],
-        ':qi' => $quizId,
-        ':correct' => $correct
-    ) );
+function updateUserProgressInDB( $pdo, $quizId, $score ): void {
+    $progress = recordProgressScore(
+        $pdo,
+        $_SESSION['userId'],
+        $_SESSION['nextQuestion'],
+        $quizId,
+        $score
+    );
+    if ( isset( $_SESSION['correctCount'] ) ) {
+        $_SESSION['correctCount'] += $progress['credit'];
+    }
 }
 
 // TODO - Check Where is this still used? Does it need revision?
 // Make a session copy of logged in user progress from database to track in session
-function updateUserProgressInSession( $pdo, $quizId ): void {
-    if ( ! isset($_SESSION['userProgress'] )) {
+function updateUserProgressInSession( $pdo, $quizId, $score = NULL ): void {
+    $reloadProgress = ! isset( $_SESSION['userProgress'] ) ||
+        ! is_array( $_SESSION['userProgress'] ) ||
+        count( $_SESSION['userProgress'] ) === 0;
+    if ( ! $reloadProgress ) {
+        foreach ( $_SESSION['userProgress'] as $questionProgress ) {
+            if ( ! is_array( $questionProgress ) ||
+                count( $questionProgress ) !== 2 ||
+                ! is_array( $questionProgress[1] ) ) {
+                $reloadProgress = TRUE;
+                break;
+            }
+        }
+    }
+
+    if ( $reloadProgress ) {
 
         $_SESSION['userProgress'] = [];
-        $sql = 'SELECT quiz_id, country_id, test_count, correct_count
+        $sql = 'SELECT quiz_id, country_id, strength, scores
                     FROM progress WHERE user_id=:ui';
         $stmt = $pdo->prepare( $sql );
         $stmt->execute( array( ':ui' => $_SESSION['userId'] ) );
         $rows = $stmt->fetchAll( PDO::FETCH_ASSOC );
         $totalTested = 0;
         foreach ( $rows as $row ) {
-            if ( $row['test_count'] > 0 ) {
+            $scores = decodeProgressScores( $row['scores'] );
+            if ( count( $scores ) > 0 ) {
                 $totalTested++;
             }
             $key = $row['quiz_id'] * 10000 + $row['country_id'];
-            $val = array( $row['test_count'], $row['correct_count'] );
+            $val = array(
+                (int) $row['strength'],
+                $scores
+            );
             $_SESSION['userProgress'][$key] = $val;
         }
         $_SESSION['testedCards'] = $totalTested;
@@ -929,35 +1085,40 @@ function updateUserProgressInSession( $pdo, $quizId ): void {
     } elseif ( $quizId ) {
 
         $key = $quizId * 10000 + $_SESSION['nextQuestion'];
-        list( $testCount, $correctCount ) = $_SESSION['userProgress'][$key];
-        $testCount++;
-        if ( $_SESSION['correct'] ) $correctCount++; # TODO Review Does this duplicate update score?
-        $val = array( $testCount, $correctCount );
+        list( $_, $scores ) =
+            $_SESSION['userProgress'][$key] ?? array( 0, [] );
+        $progress = appendProgressScore( $scores, $score );
+        $val = array( $progress['strength'], $progress['scores'] );
         $_SESSION['userProgress'][$key] = $val;
     }
+
+    $_SESSION['accuracy'] = getProgressAccuracy( $_SESSION['userProgress'] );
 }
 
 // At login / signup update user progress in Postress DB from anonymous session data
 function updateUserProgressFromSessionToDB( $pdo ): void {
     if ( isset( $_SESSION['anonProgress'] ) ) {
-        foreach ( $_SESSION['anonProgress'] as $questionProgress )  {
-            list( $quizId, $countryId, $correct ) = $questionProgress;
-            $correctCount = $correct ? 1 : 0;
-            $sql = 'INSERT INTO progress (user_id, country_id, quiz_id, test_count, correct_count, updated_at)
-                        VALUES (:ui, :ci, :qi, 1, :cc, NOW())
-                        ON CONFLICT (user_id, country_id, quiz_id) DO UPDATE
-                        SET test_count = progress.test_count + 1,
-                            correct_count = progress.correct_count + EXCLUDED.correct_count,
-                            updated_at = NOW()';
+        $ownsTransaction = ! $pdo->inTransaction();
+        if ( $ownsTransaction ) $pdo->beginTransaction();
 
-            $stmt = $pdo->prepare( $sql );
-            $stmt->execute( array(
-                ':ui' => $_SESSION['userId'],
-                ':ci' => $countryId,
-                ':qi' => $quizId,
-                ':cc' => $correctCount
-            ) );
+        try {
+            foreach ( $_SESSION['anonProgress'] as $questionProgress )  {
+                list( $quizId, $countryId, $score ) = $questionProgress;
+                recordProgressScore(
+                    $pdo,
+                    $_SESSION['userId'],
+                    $countryId,
+                    $quizId,
+                    $score
+                );
+            }
+
+            if ( $ownsTransaction ) $pdo->commit();
+        } catch ( Throwable $exception ) {
+            if ( $ownsTransaction && $pdo->inTransaction() ) $pdo->rollBack();
+            throw $exception;
         }
+
         unset( $_SESSION['anonProgress'] );
     }
 }

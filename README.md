@@ -196,6 +196,7 @@ CREATE TABLE users (
 	username VARCHAR(32) NOT NULL UNIQUE,
 	email VARCHAR(128) NOT NULL UNIQUE,
 	pw_hash VARCHAR(255) NOT NULL,
+	correct_count INTEGER NOT NULL DEFAULT 0 CHECK (correct_count >= 0),
 	is_admin BOOLEAN DEFAULT FALSE,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -210,8 +211,9 @@ CREATE TABLE progress (
 	user_id INTEGER REFERENCES users(user_id) ON DELETE CASCADE,
 	country_id SMALLINT REFERENCES countries(pk) ON DELETE CASCADE,
 	quiz_id SMALLINT,
-	test_count SMALLINT DEFAULT 0,
-	correct_count SMALLINT DEFAULT 0,
+	strength SMALLINT NOT NULL DEFAULT 0 CHECK (strength BETWEEN 0 AND 100),
+	scores JSONB NOT NULL DEFAULT '[]'::jsonb
+		CHECK (jsonb_typeof(scores) = 'array' AND jsonb_array_length(scores) <= 7),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	PRIMARY KEY (user_id, country_id, quiz_id)
 );

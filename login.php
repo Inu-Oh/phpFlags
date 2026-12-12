@@ -48,8 +48,18 @@ if ( isPostRequest() ) {
                 $_SESSION['userId'] = $row['user_id'];
                 $_SESSION['success'] = '<p style="color:green">Logged in</p>';
 
+                unset(
+                    $_SESSION['userProgress'],
+                    $_SESSION['questionCount'],
+                    $_SESSION['testedCards'],
+                    $_SESSION['correctCount'],
+                    $_SESSION['testCount'],
+                    $_SESSION['accuracy']
+                );
+
                 // Update any user progress made prior to login
                 updateUserProgressFromSessionToDB( $pdo );
+                getUserStats( $pdo, NULL );
 
                 // Remove quiz card that is in the queue before login
                 if ( isset( $_SESSION['nextQuestion'] ) ) unset( $_SESSION['nextQuestion'] );

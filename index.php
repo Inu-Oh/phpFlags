@@ -34,13 +34,13 @@ if ( isPostRequest() ) {
         if ( isset($_SESSION['username']) ) {
 
             // Update logged in user progress in DB and session if user is logged in
-            updateUserProgressInDB($pdo, $quizId);
-            updateUserProgressInSession($pdo, $quizId);
+            updateUserProgressInDB($pdo, $quizId, $percAccuracy);
+            updateUserProgressInSession($pdo, $quizId, $percAccuracy);
 
         } else {
 
             // Store anonymous progress data in case user creates an account or logs in
-            updateAnonProgress($quizId);
+            updateAnonProgress($quizId, $percAccuracy);
         }
 
         updateScore($pdo, $quizId, $percAccuracy);
@@ -49,7 +49,6 @@ if ( isPostRequest() ) {
         $_SESSION['feedback'] = TRUE;
         $_SESSION['loaded'] = FALSE;
         if ( ! isset( $_SESSION['quizMode'] ) ) {
-            $_SESSION['testCount']++;
             $_SESSION['testedCards']++;
         }
         
