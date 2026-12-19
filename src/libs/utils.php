@@ -24,8 +24,8 @@ function appendProgressScore( array $scores, $score ): array {
     );
 }
 
-function progressCreditForStrength( int $strength ): int {
-    return $strength > 95 ? 1 : 0;
+function progressCreditForCorrectAnswer( float $score ): int {
+    return $score > 85 ? 1 : 0;
 }
 
 function decodeProgressScores( $encodedScores ): array {
@@ -105,7 +105,7 @@ function recordProgressScore( $pdo, $userId, $countryId, $quizId, $score ): arra
             decodeProgressScores( $row['scores'] ),
             $score
         );
-        $credit = progressCreditForStrength( $progress['strength'] );
+        $credit = progressCreditForCorrectAnswer( (float) $score );
         $sql = 'UPDATE progress
                     SET strength = :strength,
                         scores = CAST(:scores AS jsonb),
