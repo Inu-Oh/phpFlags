@@ -5,158 +5,6 @@ define("FLAG_CAPITAL", 2);
 define("COUNTRY_CAPITAL", 3);
 define("CAPITAL_COUNTRY", 4);
 
-function appendProgressScore( array $scores, $score ): array {
-    if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
-        $score < 0 || $score > 100 ) {
-        throw new InvalidArgumentException( 'Progress scores must be between 0 and 100.' );
-    }
-
-    $scores[] = (float) $score;
-    $scores = array_slice( $scores, -7 );
-
-    return array(
-        'scores' => $scores,
-        'strength' => (int) round(
-            array_sum( $scores ) / count( $scores ),
-            0,
-            PHP_ROUND_HALF_EVEN
-        )
-    );
-}
-
-function progressCreditForCorrectAnswer( float $score ): int {
-    return $score > 85 ? 1 : 0;
-}
-
-function decodeProgressScores( $encodedScores ): array {
-    $scores = is_array( $encodedScores ) ?
-        $encodedScores :
-        json_decode( (string) $encodedScores, true, 512, JSON_THROW_ON_ERROR );
-
-    if ( ! is_array( $scores ) || count( $scores ) > 7 ) {
-        throw new UnexpectedValueException( 'Progress scores must be an array of at most seven values.' );
-    }
-
-    $scores = array_values( $scores );
-    foreach ( $scores as $score ) {
-        if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
-            $score < 0 || $score > 100 ) {
-            throw new UnexpectedValueException( 'Stored progress scores must be between 0 and 100.' );
-        }
-    }
-
-    return $scores;
-}
-
-function getProgressAccuracy( array $userProgress ): float {
-    $totalScore = 0;
-    $scoreCount = 0;
-    foreach ( $userProgress as $questionProgress ) {
-        foreach ( $questionProgress[1] as $score ) {
-            $totalScore += $score;
-            $scoreCount++;
-        }
-    }
-
-    return $scoreCount > 0 ? $totalScore / $scoreCount : 0;
-}
-
-function recordProgressScore( $pdo, $userId, $countryId, $quizId, $score ): array {
-    $ownsTransaction = ! $pdo->inTransaction();
-    if ( $ownsTransaction ) $pdo->beginTransaction();
-
-    try {
-        $sql = 'SELECT scores FROM progress
-                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
-                    FOR UPDATE';
-        $stmt = $pdo->prepare( $sql );
-        $stmt->execute( array(
-            ':ui' => $userId,
-            ':ci' => $countryId,
-            ':qi' => $quizId
-        ) );
-        $row = $stmt->fetch( PDO::FETCH_ASSOC );
-        if ( $row === FALSE ) {
-            $sql = 'INSERT INTO progress (user_id, country_id, quiz_id, strength, scores)
-                        VALUES (:ui, :ci, :qi, 0, \'[]\'::jsonb)
-                        ON CONFLICT (user_id, country_id, quiz_id) DO NOTHING';
-            $stmt = $pdo->prepare( $sql );
-            $stmt->execute( array(
-                ':ui' => $userId,
-                ':ci' => $countryId,
-                ':qi' => $quizId
-            ) );
-
-            $stmt = $pdo->prepare( 'SELECT scores FROM progress
-                        WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
-                        FOR UPDATE' );
-            $stmt->execute( array(
-                ':ui' => $userId,
-                ':ci' => $countryId,
-                ':qi' => $quizId
-            ) );
-            $row = $stmt->fetch( PDO::FETCH_ASSOC );
-            if ( $row === FALSE ) {
-                throw new RuntimeException( 'Unable to load progress for score update.' );
-            }
-        }
-
-        $progress = appendProgressScore(
-            decodeProgressScores( $row['scores'] ),
-            $score
-        );
-        $credit = progressCreditForCorrectAnswer( (float) $score );
-        $sql = 'UPDATE progress
-                    SET strength = :strength,
-                        scores = CAST(:scores AS jsonb),
-                        updated_at = NOW()
-                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi';
-        $stmt = $pdo->prepare( $sql );
-        $stmt->execute( array(
-            ':strength' => $progress['strength'],
-            ':scores' => json_encode( $progress['scores'], JSON_THROW_ON_ERROR ),
-            ':ui' => $userId,
-            ':ci' => $countryId,
-            ':qi' => $quizId
-        ) );
-
-        if ( $credit > 0 ) {
-            $sql = 'UPDATE users
-                        SET correct_count = correct_count + CAST(:credit AS integer)
-                        WHERE user_id=:ui';
-            $stmt = $pdo->prepare( $sql );
-            $stmt->execute( array(
-                ':credit' => $credit,
-                ':ui' => $userId
-            ) );
-        }
-
-        if ( $ownsTransaction ) $pdo->commit();
-        return array(
-            'strength' => $progress['strength'],
-            'credit' => $credit
-        );
-    } catch ( Throwable $exception ) {
-        if ( $ownsTransaction && $pdo->inTransaction() ) $pdo->rollBack();
-        throw $exception;
-    }
-}
-
-function decayUserProgressStrength( $pdo, $userId ): void {
-    $sql = 'UPDATE progress
-                SET strength = GREATEST(
-                        25,
-                        strength - FLOOR(
-                            EXTRACT(EPOCH FROM (NOW() - updated_at)) / 432000
-                        )::integer
-                    ),
-                    updated_at = NOW()
-                WHERE user_id=:ui
-                    AND strength > 25
-                    AND updated_at <= NOW() - INTERVAL \'5 days\'';
-    $stmt = $pdo->prepare( $sql );
-    $stmt->execute( array( ':ui' => $userId ) );
-}
 
 // Add user performance data to Glossary list of countries
 function addGradesToGlossary( $pdo, $countries ): array {
@@ -183,6 +31,26 @@ function addGradesToGlossary( $pdo, $countries ): array {
     }
 
     return $countries;
+}
+
+
+function appendProgressScore( array $scores, $score ): array {
+    if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
+        $score < 0 || $score > 100 ) {
+        throw new InvalidArgumentException( 'Progress scores must be between 0 and 100.' );
+    }
+
+    $scores[] = (float) $score;
+    $scores = array_slice( $scores, -7 );
+
+    return array(
+        'scores' => $scores,
+        'strength' => (int) round(
+            array_sum( $scores ) / count( $scores ),
+            0,
+            PHP_ROUND_HALF_EVEN
+        )
+    );
 }
 
 // Check answer accuracy and store result in session
@@ -238,6 +106,44 @@ function cleanUpUserInputForOutput(): void {
     if ( str_contains( $_SESSION['userInput'], '&#045;' ) ) {
         $_SESSION['userInput'] = str_replace( '&#045;', "-", $_SESSION['userInput'] );
     }
+}
+
+
+function decayUserProgressStrength( $pdo, $userId ): void {
+    $sql = 'UPDATE progress
+                SET strength = GREATEST(
+                        25,
+                        strength - FLOOR(
+                            EXTRACT(EPOCH FROM (NOW() - updated_at)) / 432000
+                        )::integer
+                    ),
+                    updated_at = NOW()
+                WHERE user_id=:ui
+                    AND strength > 25
+                    AND updated_at <= NOW() - INTERVAL \'5 days\'';
+    $stmt = $pdo->prepare( $sql );
+    $stmt->execute( array( ':ui' => $userId ) );
+}
+
+
+function decodeProgressScores( $encodedScores ): array {
+    $scores = is_array( $encodedScores ) ?
+        $encodedScores :
+        json_decode( (string) $encodedScores, true, 512, JSON_THROW_ON_ERROR );
+
+    if ( ! is_array( $scores ) || count( $scores ) > 7 ) {
+        throw new UnexpectedValueException( 'Progress scores must be an array of at most seven values.' );
+    }
+
+    $scores = array_values( $scores );
+    foreach ( $scores as $score ) {
+        if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
+            $score < 0 || $score > 100 ) {
+            throw new UnexpectedValueException( 'Stored progress scores must be between 0 and 100.' );
+        }
+    }
+
+    return $scores;
 }
 
 // Get country data for Glossary table
@@ -388,6 +294,19 @@ function getPracticeQuestion(): void {
     }
 }
 
+
+function getProgressAccuracy( array $userProgress ): float {
+    $totalScore = 0;
+    $scoreCount = 0;
+    foreach ( $userProgress as $questionProgress ) {
+        foreach ( $questionProgress[1] as $score ) {
+            $totalScore += $score;
+            $scoreCount++;
+        }
+    }
+
+    return $scoreCount > 0 ? $totalScore / $scoreCount : 0;
+}
 
 // Get the next quiz question and save it to session
 function getQuestion( $pdo ): void {
@@ -777,6 +696,93 @@ function makeUserGlossaryTable( $countries, $search ): string {
         </table>';
 
     return $countryList;
+}
+
+
+function progressCreditForCorrectAnswer( float $score ): int {
+    return $score > 85 ? 1 : 0;
+}
+
+
+function recordProgressScore( $pdo, $userId, $countryId, $quizId, $score ): array {
+    $ownsTransaction = ! $pdo->inTransaction();
+    if ( $ownsTransaction ) $pdo->beginTransaction();
+
+    try {
+        $sql = 'SELECT scores FROM progress
+                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
+                    FOR UPDATE';
+        $stmt = $pdo->prepare( $sql );
+        $stmt->execute( array(
+            ':ui' => $userId,
+            ':ci' => $countryId,
+            ':qi' => $quizId
+        ) );
+        $row = $stmt->fetch( PDO::FETCH_ASSOC );
+        if ( $row === FALSE ) {
+            $sql = 'INSERT INTO progress (user_id, country_id, quiz_id, strength, scores)
+                        VALUES (:ui, :ci, :qi, 0, \'[]\'::jsonb)
+                        ON CONFLICT (user_id, country_id, quiz_id) DO NOTHING';
+            $stmt = $pdo->prepare( $sql );
+            $stmt->execute( array(
+                ':ui' => $userId,
+                ':ci' => $countryId,
+                ':qi' => $quizId
+            ) );
+
+            $stmt = $pdo->prepare( 'SELECT scores FROM progress
+                        WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi
+                        FOR UPDATE' );
+            $stmt->execute( array(
+                ':ui' => $userId,
+                ':ci' => $countryId,
+                ':qi' => $quizId
+            ) );
+            $row = $stmt->fetch( PDO::FETCH_ASSOC );
+            if ( $row === FALSE ) {
+                throw new RuntimeException( 'Unable to load progress for score update.' );
+            }
+        }
+
+        $progress = appendProgressScore(
+            decodeProgressScores( $row['scores'] ),
+            $score
+        );
+        $credit = progressCreditForCorrectAnswer( (float) $score );
+        $sql = 'UPDATE progress
+                    SET strength = :strength,
+                        scores = CAST(:scores AS jsonb),
+                        updated_at = NOW()
+                    WHERE user_id=:ui AND country_id=:ci AND quiz_id=:qi';
+        $stmt = $pdo->prepare( $sql );
+        $stmt->execute( array(
+            ':strength' => $progress['strength'],
+            ':scores' => json_encode( $progress['scores'], JSON_THROW_ON_ERROR ),
+            ':ui' => $userId,
+            ':ci' => $countryId,
+            ':qi' => $quizId
+        ) );
+
+        if ( $credit > 0 ) {
+            $sql = 'UPDATE users
+                        SET correct_count = correct_count + CAST(:credit AS integer)
+                        WHERE user_id=:ui';
+            $stmt = $pdo->prepare( $sql );
+            $stmt->execute( array(
+                ':credit' => $credit,
+                ':ui' => $userId
+            ) );
+        }
+
+        if ( $ownsTransaction ) $pdo->commit();
+        return array(
+            'strength' => $progress['strength'],
+            'credit' => $credit
+        );
+    } catch ( Throwable $exception ) {
+        if ( $ownsTransaction && $pdo->inTransaction() ) $pdo->rollBack();
+        throw $exception;
+    }
 }
 
 // Creates HTML for scoreboard
