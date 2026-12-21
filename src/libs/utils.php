@@ -168,40 +168,46 @@ function getGlossaryData( $pdo ): array {
     return $countries;
 }
 
-
-// Return random list of questions with accuracy below 90%
+// Return a random selection of up to 30 questions from the user's lowest 150 strengths
 function getChallengeList(): void {
 
-    // Create an array of practice questions with value grading each question
-    $practiceList = array();
+    // Create an array of tested questions with their strength and accuracy
+    $candidates = [];
 
-    foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
+    foreach ( $_SESSION['userProgress'] ?? [] as $key => $questionProgress ) {
 
-        list( $strength, $scores ) = $questionProgress;
+        [$strength, $scores] = $questionProgress;
 
-        if ( count( $scores ) > 0 ) {
-            
-            $questionAccuracy = $strength / 100;
-            if ( $strength < 90 ) {
-
-                $quizId = intval( round( $key / 10_000 ) );
-                $questionId = $key % 10_000;
-                $practiceList[] = array(
-                    'quizId' => $quizId,
-                    'questionId' => $questionId,
-                    'accuracy' => $questionAccuracy
-                );
-            }
+        if ( count( $scores ) ) {
+            $key = (int) $key;
+            $candidates[$key] = [
+                'strength' => $strength,
+                'quizId' => intdiv( $key, 10_000 ),
+                'questionId' => $key % 10_000,
+                'accuracy' => $strength / 100,
+            ];
         }
     }
 
-    # Truncate if too long and save to session
-    shuffle( $practiceList );
-    if ( count( $practiceList ) > 30 ) {
-        $_SESSION['challengeList'] = array_slice( $practiceList, 0, 30 );
-    } else {
-        $_SESSION['challengeList'] = $practiceList;
-    }
+    // Sort by strength, keeping each candidate's original key.
+    uasort( $candidates, fn( $a, $b ) => $a['strength'] <=> $b['strength'] );
+
+    // Keep the 150 lowest strengths, then choose 30 randomly.
+    $candidates = array_slice( $candidates, 0, 150, true );
+    shuffle( $candidates );
+    $candidates = array_slice( $candidates, 0, 30 );
+
+    // Remove the internal strength field.
+    $challengeList = array_map(
+        fn( $item ) => [
+            'quizId' => $item['quizId'],
+            'questionId' => $item['questionId'],
+            'accuracy' => $item['accuracy'],
+        ],
+        $candidates
+    );
+
+    $_SESSION['challengeList'] = $challengeList;
 }
 
 // TODO - refactor to combine bolow and getPracticeQuestion functions
@@ -265,7 +271,6 @@ function getLearnQuestion(): void {
             break;
     }
 
-    // TODO - after testing remove this last line
     if ( ! isset( $_SESSION['nextQuestion'] ) ) getLearnQuestion();  
 }
 
@@ -361,6 +366,69 @@ function getReviewQuestion(): void {
     }
 }
 
+// Return list of questions from user's learned questions ordered from low to high grade
+function getPracticeList(): void {
+
+    // Create an array of practice questions with value grading each question
+    $practiceList = array();
+
+    foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
+
+        list( $strength, $scores ) = $questionProgress;
+
+        if ( count( $scores ) > 0 ) {
+            
+            $questionAccuracy = $strength / 100;
+            $quizId = intval( round( $key / 10_000 ) );
+            $questionId = $key % 10_000;
+            $practiceList[] = array(
+                'quizId' => $quizId,
+                'questionId' => $questionId,
+                'accuracy' => $questionAccuracy
+            );
+        }
+    }
+    
+    # Order the array from lowest to highest accuracy score per question
+    usort( $practiceList, function( $a, $b ) {
+        return $a['accuracy'] <=> $b['accuracy'];
+    });
+
+    # Truncate if too long and save to session
+    if ( count( $practiceList ) > 30 ) {
+        $_SESSION['practiceList'] = array_slice( $practiceList, 0, 30 );
+    } else {
+        $_SESSION['practiceList'] = $practiceList;
+    }
+}
+
+// Return random list of questions from user's learned question set
+function getReviewList(): void {
+
+    // Make a list of random 30 previously tested questions from user progress
+    $reviewList = array();
+    
+    foreach ( ( $_SESSION['userProgress'] ) as $key => $questionProgress ) {
+
+        list( $_, $scores ) = $questionProgress;
+
+        if ( count( $scores ) > 0 ) {
+
+            $quizId = intval( round( $key / 10_000 ) );
+            $questionId = $key % 10_000;
+            $reviewList[] = array( $quizId, $questionId );
+        }
+    }
+
+    # Truncate if too long and save to session
+    shuffle( $reviewList );
+    if ( count( $reviewList ) > 30 ) {
+        $_SESSION['reviewList'] = array_slice( $reviewList, 0, 30 );
+    } else {
+        $_SESSION['reviewList'] = $reviewList;
+    }
+}
+
 // Return list of user's unlearned questions shuffeled randomly
 function getUserLearnList(): void {
     $_SESSION['userLearnList'] = array();
@@ -402,70 +470,6 @@ function getUserLearnQuestion( $pdo ): void {
         unset( $_SESSION['userLearnList'] );
         header( 'Location: switchMode.php?mode=review' );
         exit();
-    }
-}
-
-// Return list of questions from user's learned questions ordered from low to high grade
-function getPracticeList(): void {
-
-    // Create an array of practice questions with value grading each question
-    $practiceList = array();
-
-    foreach ( $_SESSION['userProgress'] as $key => $questionProgress ) {
-
-        list( $strength, $scores ) = $questionProgress;
-
-        if ( count( $scores ) > 0 ) {
-            
-            $questionAccuracy = $strength / 100;
-            $quizId = intval( round( $key / 10_000 ) );
-            $questionId = $key % 10_000;
-            $practiceList[] = array(
-                'quizId' => $quizId,
-                'questionId' => $questionId,
-                'accuracy' => $questionAccuracy
-            );
-        }
-    }
-    
-    # Order the array from lowest to highest accuracy score per question
-    usort( $practiceList, function( $a, $b ) {
-        return $a['accuracy'] <=> $b['accuracy'];
-    });
-
-    # Truncate if too long and save to session
-    if ( count( $practiceList ) > 30 ) {
-        $_SESSION['practiceList'] = array_slice( $practiceList, 0, 30 );
-    } else {
-        $_SESSION['practiceList'] = $practiceList;
-    }
-}
-
-// TODO - make this function more efficient - don't make full list then truncate
-// Return random list of questions from user's learned question set
-function getReviewList(): void {
-
-    // Make a list of random 30 previously tested questions from user progress
-    $reviewList = array();
-    
-    foreach ( ( $_SESSION['userProgress'] ) as $key => $questionProgress ) {
-
-        list( $_, $scores ) = $questionProgress;
-
-        if ( count( $scores ) > 0 ) {
-
-            $quizId = intval( round( $key / 10_000 ) );
-            $questionId = $key % 10_000;
-            $reviewList[] = array( $quizId, $questionId );
-        }
-    }
-
-    # Truncate if too long and save to session
-    shuffle( $reviewList );
-    if ( count( $reviewList ) > 30 ) {
-        $_SESSION['reviewList'] = array_slice( $reviewList, 0, 30 );
-    } else {
-        $_SESSION['reviewList'] = $reviewList;
     }
 }
 
