@@ -210,32 +210,6 @@ function getChallengeList(): void {
     $_SESSION['challengeList'] = $challengeList;
 }
 
-// TODO - refactor to combine bolow and getPracticeQuestion functions
-// Get question for practice quiz mode 
-function getChallengeQuestion(): void {
-
-    if ( count( $_SESSION['challengeList'] ) > 0 ) {
-
-        $nextQuestion = array_shift( $_SESSION['challengeList'] );
-        $quizId = $nextQuestion['quizId'];
-        $questionId = $nextQuestion['questionId'];
-        setQuizAndQuestion( $quizId, $questionId ) ;
-
-    } else {
-        // Switch to learn mode if no more practice questions...
-        $_SESSION['modeQuizSummary'] = TRUE;
-
-        // ... or to review mode if no questions to learn
-        if ( $_SESSION['questionCount'] <= 0 ) {
-            header( 'Location: switchMode.php?mode=review' );
-            exit();
-        }
-        $_SESSION['mode'] = $_SESSION['quizMode'];
-        unset($_SESSION['quizMode']);
-    }
-}
-
-
 // Get question for learn quiz mode
 function getLearnQuestion(): void {
 
@@ -275,31 +249,6 @@ function getLearnQuestion(): void {
 }
 
 
-// Get question for practice quiz mode 
-function getPracticeQuestion(): void {
-
-    if ( count( $_SESSION['practiceList'] ) > 0 ) {
-
-        $nextQuestion = array_shift( $_SESSION['practiceList'] );
-        $quizId = $nextQuestion['quizId'];
-        $questionId = $nextQuestion['questionId'];
-        setQuizAndQuestion( $quizId, $questionId ) ;
-
-    } else {
-        // Switch to learn mode if no more practice questions...
-        $_SESSION['modeQuizSummary'] = TRUE;
-
-        // ... or to review mode if no questions to learn
-        if ( $_SESSION['questionCount'] <= 0 ) {
-            header( 'Location: switchMode.php?mode=review' );
-            exit();
-        }
-        $_SESSION['mode'] = $_SESSION['quizMode'];
-        unset($_SESSION['quizMode']);
-    }
-}
-
-
 function getProgressAccuracy( array $userProgress ): float {
     $totalScore = 0;
     $scoreCount = 0;
@@ -326,15 +275,15 @@ function getQuestion( $pdo ): void {
 
     } elseif ( $_SESSION['quizMode'] == 'practice' ) {
     
-        getPracticeQuestion();
+        getQuizQuestion('practiceList');
     
     } elseif ( $_SESSION['quizMode'] == 'review' ) {
 
-        getReviewQuestion();
+        getQuizQuestion('reviewList');
 
-    } else {
+    } elseif ( $_SESSION['quizMode'] == 'challenge' )  {
 
-        getChallengeQuestion();
+        getQuizQuestion('challengeList');
     }
 
     // This setting prevents loading feedback page if user click back arrow
@@ -342,27 +291,37 @@ function getQuestion( $pdo ): void {
     $_SESSION['feedback'] = FALSE;
 }
 
+// Get next question from the requested quiz list in parameter
+function getQuizQuestion(string $quizList): void {
 
-// Get question for review quiz mode
-function getReviewQuestion(): void {
+    $allowedQuizLists = array( 'practiceList', 'reviewList', 'challengeList' );
+    if ( ! in_array( $quizList, $allowedQuizLists, TRUE ) ) {
+        throw new InvalidArgumentException( 'Invalid quiz list.' );
+    }
 
-    if ( count( $_SESSION['reviewList'] ) > 0 ) {
-        
-        $nextQuestion = array_shift( $_SESSION['reviewList'] );
-        list( $quizId, $questionId ) = $nextQuestion;
+    $quizListItems = isset( $_SESSION[$quizList] ) && is_array( $_SESSION[$quizList] )
+        ? $_SESSION[$quizList]
+        : array();
+
+    if ( count( $quizListItems ) > 0 ) {
+
+        $nextQuestion = array_shift( $quizListItems );
+        $_SESSION[$quizList] = $quizListItems;
+        $quizId = $nextQuestion['quizId'];
+        $questionId = $nextQuestion['questionId'];
         setQuizAndQuestion( $quizId, $questionId );
 
     } else {
-        // Switch to learn mode if no more practice questions...
+        // Switch to learn mode if quiz list is empty
         $_SESSION['modeQuizSummary'] = TRUE;
-                  
-        // ... or restart review mode if no questions to learn
+
+        // ... or to review mode if there are no more cards to learn
         if ( $_SESSION['questionCount'] <= 0 ) {
             header( 'Location: switchMode.php?mode=review' );
             exit();
         }
         $_SESSION['mode'] = $_SESSION['quizMode'];
-        unset($_SESSION['quizMode']);
+        unset( $_SESSION['quizMode'] );
     }
 }
 
@@ -416,7 +375,10 @@ function getReviewList(): void {
 
             $quizId = intval( round( $key / 10_000 ) );
             $questionId = $key % 10_000;
-            $reviewList[] = array( $quizId, $questionId );
+            $reviewList[] = array( 
+                'quizId' => $quizId,
+                'questionId' => $questionId
+            );
         }
     }
 
