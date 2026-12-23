@@ -77,12 +77,12 @@ getQuestion( $pdo );
                     </div>
                 </div>
             
-            </div>
-            
-            <div class="modal-footer border-0 p-3">
-                <button id="closModalBtn" type="button" class="btn btn-outline-dark" data-bs-dismiss="modal">
-                    Close
-                </button>
+                <div class="p-3 text-end">
+                    <button id="closModalBtn" type="button" class="btn btn-outline-dark" data-bs-dismiss="modal">
+                        Close
+                    </button>
+                </div>
+
             </div>
 
         </div>
