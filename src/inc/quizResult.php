@@ -50,8 +50,8 @@ $congrats = array(
 getQuestion( $pdo );
 ?>
 
-<div id="quizResultModal" class="modal fade" id="quizResultModal" tabindex="-1" 
-    aria-labelledby="quizResultModalLabel" aria-hidden="true">
+<div id="quizResultModal" class="modal fade" tabindex="-1" aria-labelledby="quizResultModalLabel"
+    aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             
@@ -59,22 +59,14 @@ getQuestion( $pdo );
 
                 <div class="modal-section mb-4 p-4 rounded-3 row" >
                     <h1 class="modal-title" id="quizResultModalLabel">
-                        <?= ucfirst( $quizMode ) ?> Quiz Results 
+                        <?= ucfirst( $quizMode ) ?> Quiz Results
                     </h1>
                     <p><?php $i = array_rand( $congrats ); echo $congrats[$i] ?></p>
                 </div>
                 
                 <div class="modal-section fs-5 mb-4 p-4 rounded-3 row">
-                    <div class="col-3 text-end pe-1">
-                        <p class="fs-3"><?= $quizAccuracy ?></p>
-                        <p><?= $quizLength ?></p>
-                        <p><?= $correctCount ?></p>
-                    </div>
-                    <div class="col-9 ps-1">
-                        <p class="fs-3">accuracy rate</p>
-                        <p>questions tested</p>
-                        <p>answered correctly</p>
-                    </div>
+                    <p class="fs-3 ps-5"><?= $quizAccuracy ?> accuracy</p>
+                    <p class="ps-5">You answered <?= $correctCount ?> of <?= $quizLength ?> questions correctly.</p>
                 </div>
             
                 <div class="p-3 text-end">

@@ -108,8 +108,10 @@ body.feedback-page #q-card {
     max-height: 13rem;
 }
 
-#quizResultModal {
+#quizResultModal .modal-dialog {
     background-color: rgba(124, 117, 150, 0.5);
+    width: calc(100% - 2rem);
+    max-width: 39rem;
 }
 
 .modal-header,
