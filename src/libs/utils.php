@@ -4,6 +4,7 @@ define("FLAG_COUNTRY", 1);
 define("FLAG_CAPITAL", 2);
 define("COUNTRY_CAPITAL", 3);
 define("CAPITAL_COUNTRY", 4);
+define("PENALTY_BY_LENGTH", [2 => 0.33, 3 => 0.26, 4 => 0.19, 5 => 0.07]);
 
 
 // Add user performance data to Glossary list of countries
@@ -65,32 +66,117 @@ function checkAnswerAccuracy( $percAccuracy ): void {
     }
 }
 
-// Check the user answer for a match and return accuracy
-function checkUserAnswer(): ?float {
-    $_SESSION['userInput'] = htmlspecialchars( $_POST['answer'], ENT_QUOTES, 'UTF-8' );
-    $answer = isset( $_SESSION['answer'] ) ? (string) $_SESSION['answer'] : '';
-    $matchingChars = similar_text(
-        iconv( 'UTF-8', 'ASCII//TRANSLIT', strtolower( $_SESSION['userInput'] ) ),
-        iconv( 'UTF-8', 'ASCII//TRANSLIT', strtolower( htmlspecialchars( $answer ) ) ),
-        $percAccuracy
+// Normalize a name into comparable word tokens.
+function normalizeAnswerTokens( $text ): array {
+    $text = html_entity_decode( (string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+    $text = function_exists( 'mb_strtolower' ) ?
+        mb_strtolower( trim( $text ), 'UTF-8' ) :
+        strtolower( trim( $text ) );
+
+    $ascii = iconv( 'UTF-8', 'ASCII//TRANSLIT//IGNORE', $text );
+    if ( $ascii !== FALSE ) $text = $ascii;
+
+    $text = preg_replace( '/[^a-z0-9]+/', ' ', strtolower( $text ) );
+
+    return $text === '' ? [] : explode( ' ', trim( (string) $text ) );
+}
+
+// Compare individual words and return a similarity ratio from 0 to 1.
+function answerWordSimilarity( string $answerWord, string $referenceWord ): float {
+    if ( $answerWord === $referenceWord ) return 1.0;
+
+    similar_text( $answerWord, $referenceWord, $percentage );
+
+    return (float) $percentage / 100.0;
+}
+
+// Reduce typo credit more for short reference words.
+function answerWordCredit( string $answerWord, string $referenceWord ): float {
+    if ( $answerWord === $referenceWord ) return 1.0;
+
+    $penalty = PENALTY_BY_LENGTH[strlen( $referenceWord )] ?? 0.0;
+
+    return answerWordSimilarity( $answerWord, $referenceWord ) * ( 1 - $penalty );
+}
+
+// Score in-order word matches using a weighted longest-common-subsequence table.
+function scoreAnswerTokens( array $answerWords, array $referenceWords, float $threshold ): float {
+    if ( ! $answerWords && ! $referenceWords ) return 100.0;
+    if ( ! $answerWords || ! $referenceWords ) return 0.0;
+
+    $previousRow = array_fill( 0, count( $referenceWords ) + 1, 0.0 );
+
+    foreach ( $answerWords as $answerWord ) {
+        $currentRow = [0.0];
+
+        foreach ( $referenceWords as $index => $referenceWord ) {
+            $column = $index + 1;
+            $rawSimilarity = answerWordSimilarity( $answerWord, $referenceWord );
+            $matchedCredit = $rawSimilarity >= $threshold
+                ? $previousRow[$column - 1] +
+                    answerWordCredit( $answerWord, $referenceWord )
+                : 0.0;
+
+            $currentRow[] = max(
+                $previousRow[$column],
+                $currentRow[$column - 1],
+                $matchedCredit
+            );
+        }
+
+        $previousRow = $currentRow;
+    }
+
+    $matchedCredit = $previousRow[count( $referenceWords )];
+    if ( $matchedCredit === 0.0 ) return 0.0;
+
+    $precision = $matchedCredit / count( $answerWords );
+    $recall = $matchedCredit / count( $referenceWords );
+
+    // Return combine scores using harmonic mean (F1 score)
+    return 2 * $precision * $recall / ( $precision + $recall ) * 100;
+}
+
+// Check the user answer for a match and return accuracy.
+function checkUserAnswer( float $threshold = 0.8 ): ?float {
+    if ( $threshold < 0.0 || $threshold > 1.0 ) {
+        throw new InvalidArgumentException( 'Answer threshold must be between 0 and 1.' );
+    }
+
+    $rawAnswer = isset( $_POST['answer'] ) ? (string) $_POST['answer'] : '';
+    $_SESSION['userInput'] = htmlspecialchars(
+        trim( $rawAnswer ),
+        ENT_QUOTES,
+        'UTF-8'
     );
 
-    // Check if user entered distractor instead of question answer
-    $distractor = $_SESSION['distractor'] ?? null;
-    if ( is_array( $distractor ) && isset( $distractor[0], $distractor[1], $distractor[2] ) ) {
-        $matchDistractor = similar_text(
-            iconv( 'UTF-8', 'ASCII//TRANSLIT', strtolower( $_SESSION['userInput'] ) ),
-            iconv( 'UTF-8', 'ASCII//TRANSLIT', strtolower( htmlspecialchars( $distractor[0] ) ) ),
-            $distractorAccuracy
-        );
-        // Redirect back to question card if user entered distractor
-        if ( $percAccuracy <= 85 && $distractorAccuracy > 85 ) {
-            $_SESSION['message'] = 'Enter the ' .
-                htmlspecialchars( $distractor[2] ) . ' not the ' .
-                htmlspecialchars( $distractor[1] );
+    $answer = isset( $_SESSION['answer'] ) ? (string) $_SESSION['answer'] : '';
+    $answerWords = normalizeAnswerTokens( $rawAnswer );
+    $referenceWords = normalizeAnswerTokens( $answer );
+    $percAccuracy = scoreAnswerTokens( $answerWords, $referenceWords, $threshold );
 
-                header( 'Location: index.php' );
-                exit();
+    // Redirect with feedback if the user entered the distractor.
+    $distractor = $_SESSION['distractor'] ?? null;
+    if ( is_array( $distractor ) &&
+        isset( $distractor[0], $distractor[1], $distractor[2] ) ) {
+
+        $distractorWords = normalizeAnswerTokens( $distractor[0] );
+        $distractorAccuracy = scoreAnswerTokens(
+            $answerWords,
+            $distractorWords,
+            $threshold
+        );
+        $distractorThreshold = $threshold * 100.0;
+
+        if ( $percAccuracy <= $distractorThreshold &&
+            $distractorAccuracy > $distractorThreshold ) {
+            $_SESSION['message'] = 'Enter the ' .
+                htmlspecialchars( $distractor[2], ENT_QUOTES, 'UTF-8' ) .
+                ' not the ' .
+                htmlspecialchars( $distractor[1], ENT_QUOTES, 'UTF-8' );
+
+            header( 'Location: index.php' );
+            exit();
         }
     }
 
