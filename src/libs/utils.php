@@ -4,7 +4,7 @@ define("FLAG_COUNTRY", 1);
 define("FLAG_CAPITAL", 2);
 define("COUNTRY_CAPITAL", 3);
 define("CAPITAL_COUNTRY", 4);
-define("PENALTY_BY_LENGTH", [2 => 0.33, 3 => 0.26, 4 => 0.19, 5 => 0.07]);
+define("PENALTY_BY_LENGTH", [2 => 0.3, 3 => 0.20, 4 => 0.10, 5 => 0.05]);
 
 
 // Add user performance data to Glossary list of countries
