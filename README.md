@@ -82,6 +82,12 @@ Learn quiz mode with anonymous user - showing scoreboard for perfect quiz result
 - Similar message given when user enters capital instead of country
 <img width="660" height="700" alt="image" src="https://github.com/user-attachments/assets/993284ff-6b40-4289-8140-d752e5ce0e8c" />
 
+### Glossary page showing all countries sorted by user's weakest cards
+<img width="1165" height="1305" alt="image" src="https://github.com/user-attachments/assets/ae628356-150a-4e37-8030-5ab99f918fd4" />
+
+### Glossary page showing only search results
+<img width="1165" height="269" alt="image" src="https://github.com/user-attachments/assets/d127930c-8ec1-4a7e-a98a-8cb036e1589d" />
+
 ### Error message shown when user does not enter a value
 <img width="660" height="700" alt="image" src="https://github.com/user-attachments/assets/712e6180-1b5e-4407-b24a-e2c3525c4f6a" />
 
