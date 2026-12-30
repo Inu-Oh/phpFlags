@@ -1234,6 +1234,7 @@ function quizLists( $pdo ): array {
     return array( $countryIntList, $capitalIntList );
 }
 
+// Verifies CSRF tokenw when a POST request is made.
 function verifyCsrfOrDie() {
     if ( ! isset( $_POST['csrf_token'] ) ||
         $_POST['csrf_token'] !== $_SESSION['csrf_token'] ) {

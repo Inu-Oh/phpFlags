@@ -11,33 +11,44 @@ if ( isPostRequest() ) {
     return;
 }
 
+// TODO - Since this is changing session state, convert this page to use POST
 if ( isGetRequest() && isset( $_GET['mode'] ) ) {
 
+    // TODO - verifyCsrfOrDie(); // Check before any state changes
+    // Currently geting an error for above function because this is a post request
+
     if ( !isset( $_SESSION['username'] ) ) {
-        verifyCsrfOrDie();
         header( 'Location: index.php' );
         return;
     }
 
-    // Wipe previous quiz mode from session and write quiz list for newsly selected mode
-    if ( isset( $_SESSION['currentQuiz'] ) ) unset( $_SESSION['currentQuiz'] );
-    if ( isset( $_SESSION['nextQuestion'] ) ) unset( $_SESSION['nextQuestion'] );
-    if ( isset( $_SESSION['challengeList'] ) )
-        unset( $_SESSION['challengeList'] );
-    if ( isset( $_SESSION['practiceList'] ) ) unset( $_SESSION['practiceList'] );
-    if ( isset( $_SESSION['reviewList'] ) ) unset( $_SESSION['reviewList']  );
-
     $mode = $_GET['mode'];
+
+    if (  !in_array( $mode, ['learn', 'practice', 'review', 'challenge'], TRUE ) ) {
+        header( 'Location: index.php' );
+        return;
+    }
+
+    // Clear prior quiz state, then apply the selected mode.
+    unset(
+        $_SESSION['currentQuiz'],
+        $_SESSION['nextQuestion'],
+        $_SESSION['challengeList'],
+        $_SESSION['practiceList'],
+        $_SESSION['reviewList']
+    );
+
     if ( $mode == 'learn' ) {
 
-        if ( isset( $_SESSION['quizMode'] ) ) unset( $_SESSION['quizMode'] );
+        unset( $_SESSION['quizMode'] );
 
-    } elseif ( in_array($mode, ['practice', 'review', 'challenge']) ) {
+    } else {
 
         $_SESSION['quizMode'] = $mode;
+
         switch ( $mode ) {
             case 'practice':
-                getPracticeList(); // TODO - get rid of User in various places
+                getPracticeList();
                 break;
             case 'review':
                 getReviewList();
@@ -45,13 +56,11 @@ if ( isGetRequest() && isset( $_GET['mode'] ) ) {
             case 'challenge':
                 getChallengeList();
                 break;
-            default:
-                print('error'); // TODO - improve this error
-                break;
         }
-        setModeQuizStats();
-    } 
-}
 
-header( 'Location: index.php' );
-return;
+        setModeQuizStats();
+    }
+    
+    header( 'Location: index.php' );
+    return;
+}
