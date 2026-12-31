@@ -6,23 +6,15 @@ if ( empty( $_SESSION['csrf_token'] ) )
     $_SESSION['csrf_token'] = bin2hex( random_bytes( 32 ) );
 
 if ( isPostRequest() ) {
+
     verifyCsrfOrDie();
-    header( 'Location: index.php' );
-    return;
-}
-
-// TODO - Since this is changing session state, convert this page to use POST
-if ( isGetRequest() && isset( $_GET['mode'] ) ) {
-
-    // TODO - verifyCsrfOrDie(); // Check before any state changes
-    // Currently geting an error for above function because this is a post request
-
+    
     if ( !isset( $_SESSION['username'] ) ) {
         header( 'Location: index.php' );
         return;
     }
 
-    $mode = $_GET['mode'];
+    $mode = $_POST['mode'];
 
     if (  !in_array( $mode, ['learn', 'practice', 'review', 'challenge'], TRUE ) ) {
         header( 'Location: index.php' );
@@ -61,6 +53,12 @@ if ( isGetRequest() && isset( $_GET['mode'] ) ) {
         setModeQuizStats();
     }
     
+    header( 'Location: index.php' );
+    return;
+}
+
+if ( isGetRequest() && isset( $_GET['mode'] ) ) {
+
     header( 'Location: index.php' );
     return;
 }

@@ -2,15 +2,19 @@
             
 <?php 
     if ( isset( $_SESSION['username'] ) ) {
+        $userName = htmlspecialchars( $_SESSION['username'], ENT_QUOTES, 'UTF-8' );
+        $csrfToken = htmlspecialchars( $_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8' );
         echo '<div class="card card-body m-3 p-4 bg-light border-5 border-white rounded-4">
             <div id="userId" class="card-title fs-3">
-                <i class="fa-regular fa-user-circle"></i> &nbsp;' 
-                    . $_SESSION['username'] . 
-                '</div>
+                <i class="fa-regular fa-user-circle"></i> &nbsp;' . $userName . 
+            '</div>
             <div class="card-text py-2">
-                <a href="logout.php">
-                    <i class="fa-solid fa-right-from-bracket"></i>&nbsp; Logout
-                </a>
+                <form method="post" action="logout.php">
+                    <input type="hidden" name="csrf_token" value="'. $csrfToken . '">
+                    <button type="submit" class="nav-submit-link">
+                        <i class="fa-solid fa-right-from-bracket"></i>&nbsp; Logout
+                    </button>
+                </form>
             </div>
         </div>
         <div class="card card-body m-3 bg-light border-5 border-white rounded-4">';
@@ -21,76 +25,29 @@
         if ( isset( $_SESSION['quizMode'] ) ) {
             if ( $_SESSION['quizMode'] == 'practice' ) {
                 if ( $_SESSION['testedCards'] < $_SESSION['questionCount'] ) {
-                    echo '<a href="switchMode.php?mode=learn">
-                            <i class="fa-solid fa-graduation-cap"></i>&nbsp; Learn
-                        </a>
-                        <label class="text-secondary info-text m-1 pb-2">
-                            Discover new content</label>';
+                    echo switchModeButton( 'learn', 'fa-graduation-cap', 'Learn', 'Discover new content' );
                 }
-                echo '<a href="switchMode.php?mode=challenge">
-                        <i class="fa-solid fa-ranking-star"></i>&nbsp; Gauntlet
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Top challenge</label>
-                    <a href="switchMode.php?mode=review">
-                        <i class="fa-solid fa-dumbbell"></i>&nbsp; Review
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Random cards</label>';
+                echo switchModeButton( 'challenge', 'fa-ranking-star', 'Gauntlet', 'Top challenge' );
+                echo switchModeButton( 'review', 'fa-dumbbell', 'Review', 'Random cards' );
 
             } elseif ( $_SESSION['quizMode'] == 'review' ) { 
                 if ( $_SESSION['testedCards'] < $_SESSION['questionCount'] ) {
-                    echo '<a href="switchMode.php?mode=learn">
-                            <i class="fa-solid fa-graduation-cap"></i>&nbsp; Learn
-                        </a>
-                        <label class="text-secondary info-text m-1 pb-2">
-                            Discover new content</label>';
+                    echo switchModeButton( 'learn', 'fa-graduation-cap', 'Learn', 'Discover new content' );
                 }
-                echo '<a href="switchMode.php?mode=challenge">
-                        <i class="fa-solid fa-ranking-star"></i>&nbsp; Gauntlet
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Top challenge</label>
-                    <a href="switchMode.php?mode=practice">
-                        <i class="fa-solid fa-weight-hanging"></i>&nbsp; Cram
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Practice tough cards</label>';
+                echo switchModeButton( 'challenge', 'fa-ranking-star', 'Gauntlet', 'Top challenge' );
+                echo switchModeButton( 'practice', 'fa-weight-hanging', 'Cram', 'Practice tough cards' );
+
             } elseif ( $_SESSION['quizMode'] == 'challenge' ) { 
                 if ( $_SESSION['testedCards'] < $_SESSION['questionCount'] ) {
-                    echo '<a href="switchMode.php?mode=learn">
-                            <i class="fa-solid fa-graduation-cap"></i>&nbsp; Learn
-                        </a>
-                        <label class="text-secondary info-text m-1 pb-2">
-                            Discover new content</label>';
+                    echo switchModeButton( 'learn', 'fa-graduation-cap', 'Learn', 'Discover new content' );
                 }
-                echo '<a href="switchMode.php?mode=review">
-                        <i class="fa-solid fa-dumbbell"></i>&nbsp; Review
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Random cards</label>
-                    <a href="switchMode.php?mode=practice">
-                        <i class="fa-solid fa-weight-hanging"></i>&nbsp; Cram
-                    </a>
-                    <label class="text-secondary info-text m-1 pb-2">
-                        Practice tough cards</label>';
+                echo switchModeButton( 'review', 'fa-dumbbell', 'Review', 'Random cards' );
+                echo switchModeButton( 'practice', 'fa-weight-hanging', 'Cram', 'Practice tough cards' );
             }
         } else {
-            echo '<a href="switchMode.php?mode=practice">
-                    <i class="fa-solid fa-weight-hanging"></i>&nbsp; Cram
-                </a>
-                <label class="text-secondary info-text m-1 pb-2">
-                    Practice tough cards</label>
-                <a href="switchMode.php?mode=challenge">
-                    <i class="fa-solid fa-ranking-star"></i>&nbsp; Gauntlet
-                </a>
-                <label class="text-secondary info-text m-1 pb-2">
-                    Top challenge</label>
-                <a href="switchMode.php?mode=review">
-                    <i class="fa-solid fa-dumbbell"></i>&nbsp; Review
-                </a>
-                <label class="text-secondary info-text m-1 pb-2">
-                    Random cards</label>';
+            echo switchModeButton( 'practice', 'fa-weight-hanging', 'Cram', 'Practice tough cards' );
+            echo switchModeButton( 'challenge', 'fa-ranking-star', 'Gauntlet', 'Top challenge' );
+            echo switchModeButton( 'review', 'fa-dumbbell', 'Review', 'Random cards' );
         }
     } else {
         echo '<div class="card card-body m-3 bg-light border-5 border-white rounded-4">

@@ -1234,6 +1234,21 @@ function quizLists( $pdo ): array {
     return array( $countryIntList, $capitalIntList );
 }
 
+// Adds form button to switch quiz mode, sending POST to swtichMode.php
+function switchModeButton( string $mode, string $icon, string $label, string $hint ): string {
+    $csrf = htmlspecialchars( $_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8' );
+    return <<<HTML
+    <form method="post" action="switchMode.php" class="d-inline">
+        <input type="hidden" name="mode" value="{$mode}">
+        <input type="hidden" name="csrf_token" value="{$csrf}">
+        <button type="submit" class="nav-submit-link">
+            <i class="fa-solid {$icon}"></i>&nbsp; {$label}
+        </button>
+    </form>
+    <label class="text-secondary info-text mt-0 me-1 mb-3 ms-2">{$hint}</label>
+    HTML;
+}
+
 // Verifies CSRF tokenw when a POST request is made.
 function verifyCsrfOrDie() {
     if ( ! isset( $_POST['csrf_token'] ) ||
