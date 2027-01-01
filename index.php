@@ -12,10 +12,18 @@ if ( isPostRequest() ) {
 
     if ( isset( $_POST['check'] ) ) {
 
-        // Check the user answer and spelling accuracy
+        // Check the user answer and spelling accuracy then store results in session
         if ( isset( $_POST['answer'] ) && strlen( $_POST['answer'] ) > 1 ) {
-        $percAccuracy = checkUserAnswer(); # Returns percent value of answer
-        checkAnswerAccuracy($percAccuracy); # Would return true or false
+
+            $percentAccuracy = checkUserAnswer(); # Returns percent value of answer
+            $isCorrect = checkAnswerAccuracy($percentAccuracy);
+
+            $_SESSION['correct'] = $isCorrect;
+            $_SESSION['misspelled'] = $isCorrect && $percentAccuracy < PERFECT_SCORE;
+
+            // TODO - review if 0 canbe replaced with a function here?d
+            $_SESSION['score'] ??= 0;
+            if ( $isCorrect ) $_SESSION['score']++;
 
         // ...or return to question card if no input provided
         } else {
@@ -34,16 +42,16 @@ if ( isPostRequest() ) {
         if ( isset($_SESSION['username']) ) {
 
             // Update logged in user progress in DB and session if user is logged in
-            updateUserProgressInDB($pdo, $quizId, $percAccuracy);
-            updateUserProgressInSession($pdo, $quizId, $percAccuracy);
+            updateUserProgressInDB($pdo, $quizId, $percentAccuracy);
+            updateUserProgressInSession($pdo, $quizId, $percentAccuracy);
 
         } else {
 
             // Store anonymous progress data in case user creates an account or logs in
-            updateAnonProgress($quizId, $percAccuracy);
+            updateAnonProgress($quizId, $percentAccuracy);
         }
 
-        updateScore($pdo, $quizId, $percAccuracy);
+        updateScore($pdo, $quizId, $percentAccuracy);
 
         // These session variables are set to prevent user hitting the back arrow
         $_SESSION['feedback'] = TRUE;

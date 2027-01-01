@@ -28,19 +28,26 @@ if ( isGetRequest() ) {
 
     if ( isset( $_GET['sort'] ) && strlen( $_GET['sort'] ) > 0 ) {
         $_SESSION['sort'] = $_GET['sort'];
-        // list( $direction, $col ) = explode( '_', $sort ); resulted in errrors
-        $dir_col = explode( '_', $_SESSION['sort'] );
-        $direction = $dir_col[0];
-        $col = $dir_col[1];
-        $countries = sortGlossary( $direction, $col, $countries );
+        $sortParts = explode( '_', $_SESSION['sort'], 2 );
+        $direction = $sortParts[0] ?? '';
+        $col = $sortParts[1] ?? '';
+
+        if ( in_array( $direction, [ 'asc', 'desc'], TRUE ) &&
+            in_array( $col, [ 'country', 'capital', 'hint', 'grade'], TRUE ) ) {
+            $countries = sortGlossary( $direction, $col, $countries );
+        } else {
+            $_SESSION['sort'] = FALSE;
+        }
     } else {
         $_SESSION['sort'] = FALSE;
     }
 
+    $searchAttribute = htmlspecialchars( (string) $search, ENT_QUOTES, 'UTF-8' );
+
     if ( isset( $_SESSION['username'] ) ) {
-        $countryList = makeUserGlossaryTable( $countries, $search );
+        $countryList = makeUserGlossaryTable( $countries, $searchAttribute );
     } else {
-        $countryList = makeGlossaryTable( $countries, $search );
+        $countryList = makeGlossaryTable( $countries, $searchAttribute );
     }
 }
 
@@ -57,7 +64,8 @@ view( 'head', ['title' => 'Glossary'] ); ?>
             <input type="hidden" name="sort" value="<?= $_SESSION['sort'] ?>">
             <label for=""></label>
             <input id="search" class="form-control" type="text" name="search"
-                placeholder="Search country or capital" autofocus value="<?= $search ?>">
+                placeholder="Search country or capital" autofocus
+                value="<?= $searchAttribute ?>">
             <button type="submit" class="btn search-btn">
                 <i class="fa fa-search"></i>
             </button>

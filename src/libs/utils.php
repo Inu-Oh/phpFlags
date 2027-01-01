@@ -1,21 +1,25 @@
 <?php
-// Constants for quiz lists
+// Quiz lists
 define("FLAG_COUNTRY", 1);
 define("FLAG_CAPITAL", 2);
 define("COUNTRY_CAPITAL", 3);
 define("CAPITAL_COUNTRY", 4);
+
+// Grading
+define("PERFECT_SCORE", 100);
+define("PASS_THRESHOLD", 85);
 define("PENALTY_BY_LENGTH", [2 => 0.3, 3 => 0.20, 4 => 0.10, 5 => 0.05]);
 
 
 // Adds the user's average performance strength and grade to each country in glossary list
 function addGradesToGlossary( PDO $pdo, array $countries, int $userId ): array {
 
-    $sql = 'SELECT p.country_id,
-                   AVG(score.value::numeric) AS strength
-                FROM progress p
-                CROSS JOIN LATERAL jsonb_array_elements_text(p.scores) AS score(value)
-                WHERE p.user_id=:user_id
-                GROUP BY p.country_id';
+    $sql = 'SELECT country_id,
+                   AVG(strength) AS strength
+                FROM progress
+                WHERE user_id=:user_id
+                    AND jsonb_array_length(scores) > 0
+                GROUP BY country_id';
 
     $stmt = $pdo->prepare( $sql );
     $stmt->execute( [':user_id' => $userId] );
@@ -63,16 +67,19 @@ function appendProgressScore( array $scores, int|float|string $score ): array {
     );
 }
 
-// Check answer accuracy and store result in session
-function checkAnswerAccuracy( $percAccuracy ): void {
-    if ( $percAccuracy > 85 ) {
-        $_SESSION['correct'] = TRUE;    
-        $_SESSION['score']++;
-        if ( $percAccuracy < 100 ) $_SESSION['misspelled'] = TRUE;
+// Check answer accuracy
+function checkAnswerAccuracy( float $percentAccuracy ): bool {
 
-    } else {
-        $_SESSION['correct'] = FALSE;
+    if ( ! is_finite( $percentAccuracy ) ||
+        $percentAccuracy < 0 || $percentAccuracy > 100 ) {
+        throw new InvalidArgumentException ( 'Accuracy must be between 0 and 100.' );
     }
+
+    if ( $percentAccuracy >= PASS_THRESHOLD ) {
+
+        return TRUE;
+    }
+    return FALSE;
 }
 
 // Normalize a name into comparable word tokens.
@@ -162,7 +169,7 @@ function checkUserAnswer( float $threshold = 0.8 ): ?float {
     $answer = isset( $_SESSION['answer'] ) ? (string) $_SESSION['answer'] : '';
     $answerWords = normalizeAnswerTokens( $rawAnswer );
     $referenceWords = normalizeAnswerTokens( $answer );
-    $percAccuracy = scoreAnswerTokens( $answerWords, $referenceWords, $threshold );
+    $percentAccuracy = scoreAnswerTokens( $answerWords, $referenceWords, $threshold );
 
     // Redirect with feedback if the user entered the distractor.
     $distractor = $_SESSION['distractor'] ?? null;
@@ -177,7 +184,7 @@ function checkUserAnswer( float $threshold = 0.8 ): ?float {
         );
         $distractorThreshold = $threshold * 100.0;
 
-        if ( $percAccuracy <= $distractorThreshold &&
+        if ( $percentAccuracy <= $distractorThreshold &&
             $distractorAccuracy > $distractorThreshold ) {
             $_SESSION['message'] = 'Enter the ' .
                 htmlspecialchars( $distractor[2], ENT_QUOTES, 'UTF-8' ) .
@@ -189,7 +196,7 @@ function checkUserAnswer( float $threshold = 0.8 ): ?float {
         }
     }
 
-    return $percAccuracy;
+    return $percentAccuracy;
 }
 
 // Prevent showing HTML code for select few special chars in user feedback
@@ -588,7 +595,7 @@ function grade(): string {
             $perc = ( $_SESSION['score'] / $_SESSION['testedCards'] ) * 100;
         }
         
-        if ( $perc > 85 ) {
+        if ( $perc >= PASS_THRESHOLD ) {
             $grade = '<i class="fa-regular fa-face-grin-stars"></i>';
         } elseif ( $perc > 70 ) {
             $grade = '<i class="fa-regular fa-face-grin-squint-tears"></i>';
@@ -761,7 +768,7 @@ function makeUserGlossaryTable( $countries, $search ): string {
 
 
 function progressCreditForCorrectAnswer( float $score ): int {
-    return $score > 85 ? 1 : 0;
+    return checkAnswerAccuracy( $score ) ? 1 : 0;
 }
 
 
@@ -1089,7 +1096,7 @@ function updateInfoPane(): void {
 }
 
 
-function updateScore( $pdo, $quizId, $percAccuracy ): void {
+function updateScore( $pdo, $quizId, $percentAccuracy ): void {
 
     if ( isset($_SESSION['username'])) {
 
@@ -1102,7 +1109,8 @@ function updateScore( $pdo, $quizId, $percAccuracy ): void {
 
         if ( isset( $_SESSION['quizMode'] ) ) {
             $_SESSION['modeQuizTested']++;
-            if ( $percAccuracy > 85 ) $_SESSION['modeQuizCorrect']++;
+            if ( checkAnswerAccuracy( (float) $percentAccuracy ) )
+                $_SESSION['modeQuizCorrect']++;
             $_SESSION['modeQuizAccuracy'] = 
                 strval( 
                     round( ( $_SESSION['modeQuizCorrect'] / $_SESSION['modeQuizTested'] ) * 100)
