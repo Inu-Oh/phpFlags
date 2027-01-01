@@ -11,7 +11,7 @@ if ( isGetRequest() ) {
     $countries = getGlossaryData( $pdo );
 
     if ( isset( $_SESSION['username'] ) )
-        $countries = addGradesToGlossary( $pdo, $countries );
+        $countries = addGradesToGlossary( $pdo, $countries, $_SESSION['userId'] );
 
     if ( isset( $_GET['search'] ) && strlen( $_GET['search'] ) > 0 ) {
 

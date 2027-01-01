@@ -7,41 +7,50 @@ define("CAPITAL_COUNTRY", 4);
 define("PENALTY_BY_LENGTH", [2 => 0.3, 3 => 0.20, 4 => 0.10, 5 => 0.05]);
 
 
-// Add user performance data to Glossary list of countries
-function addGradesToGlossary( $pdo, $countries ): array {
+// Adds the user's average performance strength and grade to each country in glossary list
+function addGradesToGlossary( PDO $pdo, array $countries, int $userId ): array {
 
-    $sql = 'SELECT p.country_id, AVG(score.value::numeric) AS strength
+    $sql = 'SELECT p.country_id,
+                   AVG(score.value::numeric) AS strength
                 FROM progress p
                 CROSS JOIN LATERAL jsonb_array_elements_text(p.scores) AS score(value)
-                WHERE p.user_id=:ui
+                WHERE p.user_id=:user_id
                 GROUP BY p.country_id';
-    $stmt = $pdo->prepare( $sql );
-    $stmt->execute( array( ':ui' => $_SESSION['userId'] ) );
-    $rows = $stmt->fetchAll( PDO::FETCH_ASSOC );
 
-    foreach ( $rows as $row ) {
-        $pk = $row['country_id'];
-        if ( array_key_exists( $pk, $countries ) ) {
-            $countries[$pk]['strength'] = $row['strength'];
-        }
+    $stmt = $pdo->prepare( $sql );
+    $stmt->execute( [':user_id' => $userId] );
+
+    $strengths = [];
+    foreach ( $stmt->fetchAll(PDO::FETCH_ASSOC) AS $row ) {
+        $strengths[$row['country_id']] = (float) $row['strength'];
     }
 
+
     foreach ( $countries as $pk => $country ) {
-        $countries[$pk]['grade'] = isset( $country['strength'] ) ?
-                round( $country['strength'] ) : 'TBD';
+        if ( isset( $strengths[$pk] ) ) {
+            $countries[$pk]['strength'] = $strengths[$pk];
+            $countries[$pk]['grade'] = (int) round( $strengths[$pk] );
+        } else {
+            $countries[$pk]['grade'] = 'TBD';
+        }
     }
 
     return $countries;
 }
 
 
-function appendProgressScore( array $scores, $score ): array {
-    if ( ! is_numeric( $score ) || ! is_finite( (float) $score ) ||
-        $score < 0 || $score > 100 ) {
+function appendProgressScore( array $scores, int|float|string $score ): array {
+    if ( ! is_numeric( $score ) ) {
+        throw new InvalidArgumentException( 'Progress scores must be numeric.' );
+    }
+
+    $value = (float) $score;
+
+    if ( ! is_finite( $value ) || $value < 0 || $value > 100 ) {
         throw new InvalidArgumentException( 'Progress scores must be between 0 and 100.' );
     }
 
-    $scores[] = (float) $score;
+    $scores[] = $value;
     $scores = array_slice( $scores, -7 );
 
     return array(
