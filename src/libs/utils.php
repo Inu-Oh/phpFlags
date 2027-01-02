@@ -1243,17 +1243,18 @@ function switchModeButton( string $mode, string $icon, string $label, string $hi
     HTML;
 }
 
-// Verifies CSRF tokenw when a POST request is made.
-function verifyCsrfOrDie() {
-    if ( empty( $_SESSION['csrf_token'] ) ) {
-        // Session has expired. Send back to index.
-        header( 'Location: index.php?expired=1' );
-        exit;
+// Returns 'expired', 'invalid', or null when the token is valid.
+function verifyCsrf( ?string $sessionToken, ?string $postToken ): ?string {
+
+    if ( $sessionToken === NULL || $sessionToken === '' ) {
+        return 'expired';
     }
 
-    if ( empty( $_POST['csrf_token'] ) || ! hash_equals( $_SESSION['csrf_token'], $_POST['csrf_token'] ) ) {
-        die( 'CSRF token validation failed' );
+    if ( $postToken === NULL || $postToken === '' || ! hash_equals( $sessionToken, $postToken ) ) {
+        return 'invalid';
     }
+
+    return NULL;
 }
 
 // Loads code from PHP file and passes data to it

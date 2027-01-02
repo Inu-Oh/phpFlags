@@ -3,12 +3,26 @@ require_once __DIR__ . '/src/config/config.php';
 require_once __DIR__ . '/src/pdo.php';
 require_once __DIR__ . '/src/libs/utils.php';
 
-if ( empty( $_SESSION['csrf_token'] ) )
+if ( ! isPostRequest() && empty( $_SESSION['csrf_token'] ) )
     $_SESSION['csrf_token'] = bin2hex( random_bytes( 32 ) );
 
 if ( isPostRequest() ) {
 
-    verifyCsrfOrDie();
+    // Verify CSRF token before proceeding.
+    $sessionToken = is_string( $_SESSION['csrf_token'] ?? NULL ) ? $_SESSION['csrf_token'] : NULL;
+    $postToken = is_string( $_POST['csrf_token'] ?? NULL ) ? $_POST['csrf_token'] : NULL;
+
+    $csrfError = verifyCsrf( $sessionToken, $postToken );
+    if ( $csrfError === 'expired' ) {
+        $_SESSION['message'] = 'Your session expired. Please try again.';
+        header( 'Location: index.php?expired=1' );
+        exit;
+    }
+
+    if ( $csrfError  === 'invalid' ) {
+        http_response_code( 403 );
+        exit( 'CSRF token validation failed.' );
+    }
 
     // Redirect to home page if user cancels login
     if ( isset( $_POST['cancel'] ) && $_POST['cancel'] == 'Cancel') {
