@@ -154,60 +154,37 @@ function scoreAnswerTokens( array $answerWords, array $referenceWords, float $th
 }
 
 // Check the user answer for a match and return accuracy.
-function checkUserAnswer( float $threshold = 0.8 ): ?float {
-    if ( $threshold < 0.0 || $threshold > 1.0 ) {
+function checkUserAnswer(
+    string $rawAnswer,
+    string $answer,
+    ?array $distractor,
+    float $threshold = 0.8
+): array {
+    if ( ! is_finite( $threshold ) || $threshold < 0.0 || $threshold > 1.0 ) {
         throw new InvalidArgumentException( 'Answer threshold must be between 0 and 1.' );
     }
 
-    $rawAnswer = isset( $_POST['answer'] ) ? (string) $_POST['answer'] : '';
-    $_SESSION['userInput'] = htmlspecialchars(
-        trim( $rawAnswer ),
-        ENT_QUOTES,
-        'UTF-8'
-    );
-
-    $answer = isset( $_SESSION['answer'] ) ? (string) $_SESSION['answer'] : '';
     $answerWords = normalizeAnswerTokens( $rawAnswer );
     $referenceWords = normalizeAnswerTokens( $answer );
     $percentAccuracy = scoreAnswerTokens( $answerWords, $referenceWords, $threshold );
 
-    // Redirect with feedback if the user entered the distractor.
-    $distractor = $_SESSION['distractor'] ?? null;
-    if ( is_array( $distractor ) &&
-        isset( $distractor[0], $distractor[1], $distractor[2] ) ) {
+    $feedback = NULL;
 
+    if ( is_array( $distractor ) && isset( $distractor[0], $distractor[1], $distractor[2] ) ) {
         $distractorWords = normalizeAnswerTokens( $distractor[0] );
-        $distractorAccuracy = scoreAnswerTokens(
-            $answerWords,
-            $distractorWords,
-            $threshold
-        );
+        $distractorAccuracy = scoreAnswerTokens( $answerWords, $distractorWords, $threshold );
         $distractorThreshold = $threshold * 100.0;
 
-        if ( $percentAccuracy <= $distractorThreshold &&
-            $distractorAccuracy > $distractorThreshold ) {
-            $_SESSION['message'] = 'Enter the ' .
-                htmlspecialchars( $distractor[2], ENT_QUOTES, 'UTF-8' ) .
-                ' not the ' .
-                htmlspecialchars( $distractor[1], ENT_QUOTES, 'UTF-8' );
-
-            header( 'Location: index.php' );
-            exit();
+        if ( $percentAccuracy <= $distractorThreshold && $distractorAccuracy > $distractorThreshold ) {
+            $feedback = 'Enter the ' . $distractor[2] . ' not the ' . $distractor[1];
         }
     }
 
-    return $percentAccuracy;
-}
-
-// Prevent showing HTML code for select few special chars in user feedback
-function cleanUpUserInputForOutput(): void {
-        
-    if ( str_contains( $_SESSION['userInput'], '&#039;' ) ) {
-        $_SESSION['userInput'] = str_replace( '&#039;', "'", $_SESSION['userInput'] );
-    }
-    if ( str_contains( $_SESSION['userInput'], '&#045;' ) ) {
-        $_SESSION['userInput'] = str_replace( '&#045;', "-", $_SESSION['userInput'] );
-    }
+    return [
+        'input' => trim( $rawAnswer ),
+        'accuracy' => $percentAccuracy,
+        'feedback' => $feedback,
+    ];
 }
 
 

@@ -97,7 +97,8 @@ Learn quiz mode with anonymous user - showing scoreboard for perfect quiz result
 
 ## Add config.php
 
-For this app to work, it needs a config.php file that will start a secure session environment. For example, this video provides config.php code : https://www.youtube.com/watch?v=FbLYsTHJKDw
+For this app to work, it needs a src/config/config.php file that will start a secure session environment.
+While not the same as the configuration I set up, this video provides config.php code that will work with the site : https://www.youtube.com/watch?v=FbLYsTHJKDw
 
 ## Setup Quiz Data in Database from CSV
 

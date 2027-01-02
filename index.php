@@ -15,11 +15,25 @@ if ( isPostRequest() ) {
         // Check the user answer and spelling accuracy then store results in session
         if ( isset( $_POST['answer'] ) && strlen( $_POST['answer'] ) > 1 ) {
 
-            $percentAccuracy = checkUserAnswer(); # Returns percent value of answer
-            $isCorrect = checkAnswerAccuracy($percentAccuracy);
+            $result = checkUserAnswer(
+                isset( $_POST['answer'] ) ? (string) $_POST['answer'] : '',
+                isset( $_SESSION['answer'] ) ? (string) $_SESSION['answer'] : '',
+                $_SESSION['distractor'] ?? NULL
+            );
+
+            $_SESSION['userInput'] = $result['input'];
+
+            // Redirect with feedback if the user entered the distractor.
+            if ( $result['feedback'] !== NULL ) {
+                $_SESSION['message'] = $result['feedback'];
+                header( 'Location: index.php' );
+                exit();
+            }
+
+            $isCorrect = checkAnswerAccuracy( $result['accuracy'] );
 
             $_SESSION['correct'] = $isCorrect;
-            $_SESSION['misspelled'] = $isCorrect && $percentAccuracy < PERFECT_SCORE;
+            $_SESSION['misspelled'] = $isCorrect && $result['accuracy'] < PERFECT_SCORE;
 
             // TODO - review if 0 canbe replaced with a function here?d
             $_SESSION['score'] ??= 0;
@@ -32,9 +46,6 @@ if ( isPostRequest() ) {
             return;
         }
 
-        // Prevent showing HTML code for hyphen and apostrophe in feedback
-        cleanUpUserInputForOutput();
-
         // Get current quiz data
         $quizzes = quizArray();
         $quizId = $quizzes[$_SESSION['currentQuiz']];
@@ -42,16 +53,16 @@ if ( isPostRequest() ) {
         if ( isset($_SESSION['username']) ) {
 
             // Update logged in user progress in DB and session if user is logged in
-            updateUserProgressInDB($pdo, $quizId, $percentAccuracy);
-            updateUserProgressInSession($pdo, $quizId, $percentAccuracy);
+            updateUserProgressInDB($pdo, $quizId, $result['accuracy']);
+            updateUserProgressInSession($pdo, $quizId, $result['accuracy']);
 
         } else {
 
             // Store anonymous progress data in case user creates an account or logs in
-            updateAnonProgress($quizId, $percentAccuracy);
+            updateAnonProgress($quizId, $result['accuracy']);
         }
 
-        updateScore($pdo, $quizId, $percentAccuracy);
+        updateScore($pdo, $quizId, $result['accuracy']);
 
         // These session variables are set to prevent user hitting the back arrow
         $_SESSION['feedback'] = TRUE;
@@ -108,7 +119,7 @@ view('head'); ?>
         <?php if ( isset( $_SESSION['message'] ) ) {
             echo( '<div class="text-center p-3">
                 <h3 id="score" class="fs-4 bg-secondary fw-bold text-warning rounded py-1">'
-                . $_SESSION['message'] . '</h3></div>' );
+                . htmlspecialchars($_SESSION['message'], ENT_QUOTES, 'UTF-8') . '</h3></div>' );
             unset( $_SESSION['message'] );
         } else { 
             echo $scoreBoard; 
